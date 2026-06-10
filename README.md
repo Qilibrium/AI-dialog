@@ -1,41 +1,40 @@
 # AI Agents Dialog
 
-Веб-приложение на Spring Boot, в котором 2–3 AI-агента ведут диалог между собой. Пользователь видит разговор в реальном времени, может вмешаться, поставить на паузу, остановить и сохранить итог.
+Веб-приложение на Spring Boot, в котором 2–3 AI-агента ведут живую дискуссию на заданную тему. Каждый агент использует свой API-ключ и отвечает на реплики собеседников. Пользователь наблюдает диалог в реальном времени, может вмешаться, поставить паузу, остановить и сохранить итог.
 
 ## Возможности
 
-- Диалог нескольких агентов (Оптимист, Скептик, Прагматик) на заданную тему
-- Реплики появляются в реальном времени через Server-Sent Events (SSE)
-- Пауза: пользователь пишет `Pause`, добавляет своё замечание, агенты подтверждают и продолжают с учётом правки
-- Stop: остановка диалога с выбором — сохранить или удалить историю
-- Сохранение: один из агентов подводит итог (summary + ключевые тезисы), результат пишется в JSON
-- Продолжение сохранённого диалога: при следующем запуске резюме подкладывается как контекст
+- **Мультипровайдерность** — каждый из трёх агентов подключается к своему AI-провайдеру
+- **Живой диалог** — агенты читают историю и отвечают конкретно на последнее сообщение, задают вопросы, оспаривают
+- **Реальное время** — реплики появляются через Server-Sent Events (SSE)
+- **Счётчик токенов** — панель справа показывает расход токенов по каждому провайдеру
+- **Цветовая маркировка** — Оптимист (зелёный), Скептик (красный), Прагматик (жёлтый)
+- **Пауза** — напиши `Pause`, добавь замечание, агенты учтут его и продолжат
+- **Сохранение** — агент подводит итог (summary + тезисы) в JSON, диалог можно продолжить позже
+
+## Поддерживаемые провайдеры
+
+| Провайдер | Формат ключа | Модель по умолчанию |
+|---|---|---|
+| OpenAI | `sk-...` / `sk-proj-...` | gpt-4o-mini |
+| Anthropic | `sk-ant-...` | claude-haiku-4-5-20251001 |
+| Google Gemini | `AIza...` | gemini-2.5-flash |
+| Groq | `gsk_...` | llama-3.1-8b-instant |
+| DeepSeek | выбрать вручную | deepseek-chat |
+
+Провайдер определяется **автоматически** по префиксу ключа при вводе. Можно выбрать вручную через dropdown (нужно для DeepSeek и нестандартных форматов).
 
 ## Стек
 
 - Java 21, Spring Boot 3.4
-- Spring AI (OpenAI-совместимый клиент)
-- Thymeleaf + ванильный JS на фронте
-- LM Studio как локальный LLM-сервер (или любой OpenAI-совместимый endpoint)
+- Spring AI 1.0.0 (OpenAI + Anthropic)
+- Thymeleaf + ванильный JS
 
 ## Требования
 
 - JDK 21+
 - Maven 3.9+
-- LM Studio с запущенным локальным сервером и загруженной моделью (по умолчанию `qwen3-30b-instruct`)
-
-## Настройка LM Studio
-
-1. Открой LM Studio, вкладку **Local Server**.
-2. Загрузи модель (например, Qwen) и нажми **Start Server** — поднимется endpoint на `http://localhost:1234/v1`.
-3. Скопируй точное имя модели из LM Studio в `src/main/resources/application.properties`:
-
-```properties
-spring.ai.openai.base-url=http://localhost:1234/v1
-spring.ai.openai.api-key=lm-studio
-spring.ai.openai.chat.options.model=qwen3-30b-instruct
-spring.ai.openai.chat.options.temperature=0.8
-```
+- API-ключ хотя бы одного из поддерживаемых провайдеров
 
 ## Запуск
 
@@ -43,39 +42,36 @@ spring.ai.openai.chat.options.temperature=0.8
 mvn spring-boot:run
 ```
 
-Открой http://localhost:8080
+Открой **http://localhost:8080**
 
 ## Как пользоваться
 
-1. Введи тему и количество реплик, нажми **Запустить**.
-2. Смотри, как агенты обсуждают тему в реальном времени.
-3. Чтобы вмешаться: напиши `Pause` и Send → дождись подтверждения паузы → напиши своё замечание → Send. Агенты подтвердят и продолжат с учётом правки.
-4. Чтобы закончить: нажми **Stop**, затем выбери **Сохранить** (агент подведёт итог в JSON) или **Удалить**.
-5. Сохранённый диалог появится в выпадающем списке на главной — его можно продолжить.
+1. Выбери провайдера в dropdown (или оставь **Авто**), введи API-ключ и нажми **LOAD** — кнопка позеленеет
+2. Повтори для второго/третьего агента при необходимости
+3. Введи тему дискуссии и количество реплик
+4. Нажми **START** — агенты начнут обсуждение
+5. **Пауза**: напиши `Pause` → Send → напиши замечание → Send
+6. **Остановка**: нажми **Stop** → выбери **Сохранить** или **Удалить**
 
 ## Структура проекта
 
 ```
 src/main/java/com/example/aichat/
-  domain/      — записи данных (AgentMessage, AgentProfile, ConversationState, ...)
-  service/     — AgentService, ConversationManager, ConversationRunner,
+  domain/      — AgentMessage, AgentProfile, ConversationState, ...
+  service/     — AgentService, ApiKeyStore, ConversationManager,
+                 ConversationRunner, ProviderClientFactory,
                  SummarizationService, ConversationStorageService
-  controller/  — ConversationController (REST + SSE)
+  controller/  — ConversationController, ApiKeyController
 src/main/resources/
   templates/   — index.html, chat.html
   application.properties
 ```
 
-## Как это работает (кратко)
+## Архитектура
 
-- `ConversationRunner` крутит цикл диалога в отдельном потоке (`ExecutorService`).
-- Реплики уходят клиенту через `SseEmitter`.
-- Пауза реализована через `CompletableFuture`: runner блокируется на `.get()`, контроллер при интервенции зовёт `.complete(text)`.
-- Статус диалога хранится в `volatile`-поле, реестр активных диалогов — в `ConcurrentHashMap`.
-
-## Дальнейшие улучшения
-
-- Стриминг реплик по словам (`ChatClient.stream()` вместо `.call()`)
-- Хранение в БД (PostgreSQL + JPA) вместо JSON-файлов
-- Spring Security и привязка диалогов к пользователю
-- `ThreadPoolExecutor` с лимитом вместо `newCachedThreadPool`
+- API-ключи валидируются через `GET /models` (без генерации, без расхода токенов)
+- `ConversationRunner` крутит цикл диалога в отдельном потоке (`ExecutorService`)
+- Каждый агент использует свой `ChatClient`, созданный из загруженного ключа
+- Реплики уходят клиенту через `SseEmitter`
+- Пауза реализована через `CompletableFuture`: runner блокируется на `.get()`, контроллер вызывает `.complete(text)`
+- Токены считаются из `ChatResponse.getMetadata().getUsage()` и хранятся в `ApiKeyStore` (LongAdder)

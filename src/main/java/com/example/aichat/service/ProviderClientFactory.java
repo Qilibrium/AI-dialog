@@ -47,6 +47,7 @@ public class ProviderClientFactory {
                 case "gemini"    -> buildGemini(apiKey);
                 case "groq"      -> buildGroq(apiKey);
                 case "deepseek"  -> buildDeepSeek(apiKey);
+                case "lmstudio"  -> buildLmStudio(apiKey); // apiKey = base URL
                 default          -> buildOpenAi(apiKey);
             };
         } catch (Exception e) {
@@ -114,6 +115,46 @@ public class ProviderClientFactory {
                 .build();
         return new ValidationResult(true, "groq", "llama-3.1-8b-instant",
                 "Groq Llama 3.1", ChatClient.create(model), null);
+    }
+
+    private ValidationResult buildLmStudio(String baseUrl) throws Exception {
+        String url = baseUrl.isBlank() ? "http://localhost:1234" : baseUrl.replaceAll("/+$", "");
+
+        // GET /v1/models — проверяем доступность и узнаём имя загруженной модели
+        HttpRequest req = HttpRequest.newBuilder()
+                .uri(URI.create(url + "/v1/models"))
+                .GET()
+                .timeout(Duration.ofSeconds(8))
+                .build();
+        HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString());
+        if (resp.statusCode() != 200) {
+            throw new RuntimeException("LM Studio недоступна: HTTP " + resp.statusCode());
+        }
+
+        // Парсим первую модель из списка
+        String modelId = extractFirstModelId(resp.body());
+        if (modelId == null) modelId = "local-model";
+
+        var api = OpenAiApi.builder()
+                .baseUrl(url)
+                .apiKey("lm-studio") // LM Studio не проверяет ключ
+                .build();
+        var model = OpenAiChatModel.builder()
+                .openAiApi(api)
+                .defaultOptions(OpenAiChatOptions.builder()
+                        .model(modelId).temperature(0.8).build())
+                .build();
+        return new ValidationResult(true, "lmstudio", modelId,
+                "LM Studio: " + modelId, ChatClient.create(model), null);
+    }
+
+    // Извлекает id первой модели из JSON: {"data":[{"id":"..."},...]}
+    private String extractFirstModelId(String json) {
+        int idx = json.indexOf("\"id\":\"");
+        if (idx == -1) return null;
+        int start = idx + 6;
+        int end   = json.indexOf('"', start);
+        return end == -1 ? null : json.substring(start, end);
     }
 
     private ValidationResult buildDeepSeek(String apiKey) throws Exception {

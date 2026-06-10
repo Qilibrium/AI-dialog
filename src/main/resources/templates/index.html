@@ -88,6 +88,7 @@
         .chip-groq      { background: #ede9fe; color: #6d28d9; }
         .chip-unknown   { background: #f1f5f9; color: #64748b; }
         .chip-deepseek  { background: #ccfbf1; color: #0f766e; }
+        .chip-lmstudio  { background: #ede9fe; color: #7c3aed; }
 
         /* Provider selector dropdown */
         .provider-select {
@@ -109,6 +110,7 @@
         .provider-select.sel-gemini    { border-color: #86efac; background: #f0fdf4; color: #15803d; }
         .provider-select.sel-groq      { border-color: #c4b5fd; background: #faf5ff; color: #6d28d9; }
         .provider-select.sel-deepseek  { border-color: #99f6e4; background: #f0fdfa; color: #0f766e; }
+        .provider-select.sel-lmstudio  { border-color: #d8b4fe; background: #faf5ff; color: #7c3aed; }
 
         .load-btn {
             padding: 8px 18px;
@@ -216,6 +218,7 @@
         <option value="gemini">🟢 Gemini</option>
         <option value="groq">🟣 Groq</option>
         <option value="deepseek">🩵 DeepSeek</option>
+        <option value="lmstudio">🖥 LM Studio</option>
     </select>
 
     <div class="input-wrap">
@@ -277,6 +280,7 @@
         gemini:    { name: 'Google Gemini',    cls: 'gemini'    },
         groq:      { name: 'Groq',             cls: 'groq'      },
         deepseek:  { name: 'DeepSeek',         cls: 'deepseek'  },
+        lmstudio:  { name: 'LM Studio',        cls: 'lmstudio'  },
     };
 
     const KEY_PREFIXES = [
@@ -306,10 +310,23 @@
         updateChip(slot);
     }
 
-    // When user changes dropdown manually → update chip
+    // When user changes dropdown manually → update chip + adapt input field
     function onProviderChange(slot) {
         updateSelectStyle(slot);
         updateChip(slot);
+        adaptInput(slot);
+    }
+
+    function adaptInput(slot) {
+        const sel   = document.getElementById('provider' + slot);
+        const input = document.getElementById('key' + slot);
+        if (sel.value === 'lmstudio') {
+            input.type        = 'text';
+            input.placeholder = 'http://localhost:1234';
+        } else {
+            input.type        = 'password';
+            input.placeholder = 'Введите API ключ…';
+        }
     }
 
     function updateChip(slot) {
@@ -368,11 +385,13 @@
         const input  = document.getElementById('key' + slot);
         const btn    = document.getElementById('load-btn-' + slot);
         const status = document.getElementById('status' + slot);
-        const apiKey = input.value.trim();
-        const selEl  = document.getElementById('provider' + slot);
+        const selEl   = document.getElementById('provider' + slot);
         const provider = selEl.value === 'auto' ? null : selEl.value;
+        // Для LM Studio поле содержит URL; пустое → дефолт localhost:1234
+        const rawVal  = input.value.trim();
+        const apiKey  = (provider === 'lmstudio' && !rawVal) ? 'http://localhost:1234' : rawVal;
 
-        if (!apiKey) {
+        if (!apiKey && provider !== 'lmstudio') {
             status.className = 'slot-status err';
             status.textContent = 'Введите ключ';
             return;
@@ -427,6 +446,7 @@
             if (e.key === 'Enter') { e.preventDefault(); loadKey(n); }
         });
         updateSelectStyle(n);
+        adaptInput(n);
     });
 
     updateStartButton();

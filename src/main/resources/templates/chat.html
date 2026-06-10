@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Диалог</title>
+    <style>
+        body { font-family: sans-serif; max-width: 800px; margin: 40px auto; padding: 0 16px; }
+        #messages { border: 1px solid #ccc; padding: 10px; height: 420px; overflow-y: auto; }
+        .msg { margin: 8px 0; padding: 6px 10px; border-left: 3px solid #888; }
+        .msg.agent { border-color: #2a7; }
+        .msg.user { border-color: #27a; background: #eef; }
+        .msg.system { border-color: #aaa; color: #666; font-style: italic; }
+        .speaker { font-weight: bold; }
+        #controls { margin-top: 10px; }
+        #postStop { display: none; margin-top: 10px; padding: 10px; background: #fafafa; border: 1px solid #ddd; }
+        input { padding: 6px; }
+        button { padding: 8px 14px; cursor: pointer; }
+    </style>
+</head>
+<body>
+    <h2>Тема: <span th:text="${topic}"></span></h2>
+    <div id="messages"></div>
+
+    <div id="controls">
+        <input type="text" id="input" placeholder='Напишите "Pause" для паузы, затем ваше сообщение' size="55">
+        <button onclick="onSend()">Send</button>
+        <button onclick="onStop()">Stop</button>
+    </div>
+
+    <div id="postStop">
+        <p>Диалог остановлен. Что сделать с историей?</p>
+        <button onclick="onSave()">Сохранить (агент подведёт итог)</button>
+        <button onclick="onDelete()">Удалить</button>
+    </div>
+
+    <!-- th:inline="javascript" позволяет вставить серверные переменные в JS -->
+    <script th:inline="javascript">
+        const CONV_ID = /*[[${conversationId}]]*/ '';
+        const TURNS = /*[[${maxTurns}]]*/ 10;
+
+        // На паузе ли мы - от этого зависит, что делает Send.
+        let isPaused = false;
+
+        // Подключаемся к SSE-стриму. EventSource - встроенный браузерный API.
+        const es = new EventSource(`/stream/${CONV_ID}?turns=${TURNS}`);
+
+        // Событие "message" - то самое имя из SseEmitter.event().name("message")
+        es.addEventListener('message', (e) => {
+            const msg = JSON.parse(e.data);
+            appendMessage(msg);
+            if (msg.type === 'SYSTEM' && msg.text.includes('паузе')) {
+                isPaused = true;
+            } else if (msg.type === 'AGENT' && isPaused) {
+                // После интервенции агенты пишут подтверждения - пауза снята
+                isPaused = false;
+            }
+        });
+
+        es.onerror = () => {
+            // Соединение закрылось - диалог закончился или нажали Stop. Показываем выбор.
+            es.close();
+            document.getElementById('postStop').style.display = 'block';
+            document.getElementById('controls').style.display = 'none';
+        };
+
+        function appendMessage(msg) {
+            const div = document.createElement('div');
+            div.className = 'msg ' + msg.type.toLowerCase();
+            div.innerHTML = '<span class="speaker">' + escapeHtml(msg.speakerName) + ':</span> ' + escapeHtml(msg.text);
+            const box = document.getElementById('messages');
+            box.appendChild(div);
+            box.scrollTop = box.scrollHeight;
+        }
+
+        function escapeHtml(s) {
+            return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+        }
+
+        async function onSend() {
+            const input = document.getElementById('input');
+            const text = input.value.trim();
+            if (!text) return;
+            input.value = '';
+
+            // Если ввели "Pause" и ещё не на паузе - ставим на паузу.
+            // Если уже на паузе - отправляем текст как интервенцию.
+            if (text.toLowerCase() === 'pause' && !isPaused) {
+                await fetch(`/pause/${CONV_ID}`, { method: 'POST' });
+            } else if (isPaused) {
+                const params = new URLSearchParams({ text });
+                await fetch(`/intervene/${CONV_ID}`, { method: 'POST', body: params });
+            }
+        }
+
+        async function onStop() {
+            await fetch(`/stop/${CONV_ID}`, { method: 'POST' });
+            // Кнопки Save/Delete появятся, когда SSE закроется (es.onerror)
+        }
+
+        async function onSave() {
+            const res = await fetch(`/save/${CONV_ID}`, { method: 'POST' });
+            const saved = await res.json();
+            alert('Сохранено.\n\nРезюме: ' + saved.summary);
+            window.location.href = '/';
+        }
+
+        async function onDelete() {
+            await fetch(`/delete/${CONV_ID}`, { method: 'POST' });
+            window.location.href = '/';
+        }
+    </script>
+</body>
+</html>

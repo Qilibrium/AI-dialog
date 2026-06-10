@@ -1,0 +1,20 @@
+# Maven
+target/
+!.mvn/wrapper/maven-wrapper.jar
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.settings/
+.project
+.classpath
+
+# Сохранённые диалоги (создаются в рантайме)
+saved_conversations/
+
+# OS
+.DS_Store
+
+# Логи
+*.log

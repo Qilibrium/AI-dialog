@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org" lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>AI диалог</title>
+    <style>
+        body { font-family: sans-serif; max-width: 700px; margin: 40px auto; padding: 0 16px; }
+        input, select { padding: 6px; }
+        button { padding: 8px 16px; cursor: pointer; }
+        fieldset { margin: 16px 0; }
+    </style>
+</head>
+<body>
+    <h1>Диалог AI-агентов</h1>
+
+    <form action="/start" method="post">
+        <label>Тема:<br><input type="text" name="topic" size="60" required></label><br><br>
+        <label>Количество реплик (1-30): <input type="number" name="turns" value="10" min="1" max="30"></label><br><br>
+
+        <fieldset th:if="${!saved.isEmpty()}">
+            <legend>Продолжить сохранённый диалог</legend>
+            <select name="continueFrom">
+                <option value="">— не продолжать —</option>
+                <option th:each="s : ${saved}"
+                        th:value="${s.id()}"
+                        th:text="${s.topic() + ' (' + s.savedAt() + ')'}"></option>
+            </select>
+        </fieldset><br>
+
+        <button type="submit">Запустить</button>
+    </form>
+</body>
+</html>

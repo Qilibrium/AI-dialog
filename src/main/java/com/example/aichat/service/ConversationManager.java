@@ -14,43 +14,51 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 @Service
-public class ConversationManager {
+public class
+ConversationManager {
 
-    // ConcurrentHashMap - потокобезопасная Map. Несколько пользователей
-    // одновременно могут читать и писать.
     private final ConcurrentHashMap<String, ConversationState> active = new ConcurrentHashMap<>();
-
-    // Пул потоков для запуска диалогов. Каждый активный диалог занимает один поток.
-    // Для production лучше newFixedThreadPool с явным лимитом - чтобы 100 пользователей
-    // не подняли 100 потоков.
     private final ExecutorService executor = Executors.newCachedThreadPool();
 
     private final AgentService agentService;
+    private final ApiKeyStore keyStore;
 
-    // Список агентов-участников. Хардкод для простоты;
-    // позже можно вынести в @ConfigurationProperties или в БД.
     private static final List<AgentProfile> AGENTS = List.of(
-            new AgentProfile("Оптимист",
-                    "Ты оптимист. Видишь возможности в любой ситуации. Отвечай по-русски, 2-3 предложения."),
-            new AgentProfile("Скептик",
-                    "Ты скептик. Сомневаешься, требуешь доказательств. Отвечай по-русски, 2-3 предложения."),
-            new AgentProfile("Прагматик",
-                    "Ты прагматик. Тебя волнует только то, что работает на практике. Отвечай по-русски, 2-3 предложения.")
+            new AgentProfile("Оптимист", """
+                    Ты — Оптимист, участник горячей дискуссии. Твоя роль — отстаивать позитивные возможности и искать решения.
+                    Правила общения:
+                    - Всегда читай последнее сообщение собеседника и отвечай КОНКРЕТНО на него: соглашайся частично, оспаривай, развивай его мысль.
+                    - Задавай уточняющие вопросы, если аргумент собеседника неполный.
+                    - Приводи конкретные примеры или факты в поддержку своей позиции.
+                    - Пиши живо, как в настоящем споре — 3-5 предложений.
+                    - Отвечай только по-русски."""),
+            new AgentProfile("Скептик", """
+                    Ты — Скептик, участник горячей дискуссии. Твоя роль — подвергать сомнению любые утверждения и требовать доказательств.
+                    Правила общения:
+                    - Всегда читай последнее сообщение и атакуй КОНКРЕТНЫЙ тезис из него: где слабость, что не доказано, что упущено?
+                    - Задавай острые вопросы: «А если…?», «Откуда такие данные?», «Что будет, если это неверно?»
+                    - Не просто отрицай — предлагай альтернативный взгляд или контрпример.
+                    - Пиши как в настоящем споре — 3-5 предложений.
+                    - Отвечай только по-русски."""),
+            new AgentProfile("Прагматик", """
+                    Ты — Прагматик, участник горячей дискуссии. Твоя роль — переводить абстрактный спор в конкретные действия и реальность.
+                    Правила общения:
+                    - Всегда читай последние сообщения и выясняй: что из этого работает на практике прямо сейчас?
+                    - Задавай вопросы: «Как именно это сделать?», «Сколько это стоит?», «Кто это уже делает?»
+                    - Мири спорщиков там, где оба правы, и указывай на противоречия там, где оба неправы.
+                    - Пиши как в настоящем споре — 3-5 предложений.
+                    - Отвечай только по-русски.""")
     );
 
-    public ConversationManager(AgentService agentService) {
+    public ConversationManager(AgentService agentService, ApiKeyStore keyStore) {
         this.agentService = agentService;
+        this.keyStore = keyStore;
     }
 
-    /**
-     * Создаёт новый диалог. Runner здесь НЕ запускается - он стартует,
-     * когда фронт подключится к SSE (см. launchRunner).
-     */
     public ConversationState start(String topic, String initialContext) {
         String id = UUID.randomUUID().toString();
         ConversationState state = new ConversationState(id, topic);
 
-        // Если есть контекст из сохранённого диалога - добавляем как первое сообщение
         if (initialContext != null && !initialContext.isBlank()) {
             state.getHistory().add(new AgentMessage(
                     "Система",
@@ -63,11 +71,12 @@ public class ConversationManager {
         return state;
     }
 
-    /**
-     * Запускает runner. Зовётся, когда SseEmitter уже готов.
-     */
     public void launchRunner(ConversationState state, int maxTurns) {
-        ConversationRunner runner = new ConversationRunner(state, agentService, AGENTS, maxTurns);
+        List<ApiKeyStore.SlotAndClient> slotClients = keyStore.getLoadedClientsWithSlots();
+        if (slotClients.isEmpty()) {
+            throw new IllegalStateException("Нет загруженных API ключей");
+        }
+        ConversationRunner runner = new ConversationRunner(state, agentService, keyStore, AGENTS, slotClients, maxTurns);
         executor.submit(runner);
     }
 
@@ -75,9 +84,6 @@ public class ConversationManager {
         return active.get(id);
     }
 
-    /**
-     * Запросить паузу. Меняет статус, runner на следующей итерации заблокируется.
-     */
     public void requestPause(String id) {
         ConversationState state = active.get(id);
         if (state != null && state.getStatus() == ConversationStatus.RUNNING) {
@@ -85,9 +91,6 @@ public class ConversationManager {
         }
     }
 
-    /**
-     * Отправить интервенцию. Разблокирует runner, передав ему текст.
-     */
     public void submitIntervention(String id, String text) {
         ConversationState state = active.get(id);
         if (state == null) return;
@@ -98,10 +101,6 @@ public class ConversationManager {
         }
     }
 
-    /**
-     * Полная остановка. Если runner на паузе - разблокируем его пустой строкой,
-     * статус STOPPED заставит цикл выйти.
-     */
     public void stop(String id) {
         ConversationState state = active.get(id);
         if (state == null) return;
@@ -114,9 +113,6 @@ public class ConversationManager {
         }
     }
 
-    /**
-     * Удалить state из памяти. Зовётся после Save или Delete.
-     */
     public void remove(String id) {
         active.remove(id);
     }

@@ -4,30 +4,432 @@
     <meta charset="UTF-8">
     <title>AI диалог</title>
     <style>
-        body { font-family: sans-serif; max-width: 700px; margin: 40px auto; padding: 0 16px; }
-        input, select { padding: 6px; }
-        button { padding: 8px 16px; cursor: pointer; }
-        fieldset { margin: 16px 0; }
+        *, *::before, *::after { box-sizing: border-box; }
+
+        body {
+            font-family: 'Segoe UI', sans-serif;
+            max-width: 760px;
+            margin: 40px auto;
+            padding: 0 20px;
+            background: #f5f7fa;
+            color: #222;
+        }
+
+        h1 { margin-bottom: 8px; font-size: 1.8rem; }
+        .subtitle { color: #666; margin-bottom: 32px; font-size: 0.95rem; }
+
+        /* --- API Key slots --- */
+        .section-title {
+            font-size: 0.8rem;
+            font-weight: 700;
+            letter-spacing: .08em;
+            text-transform: uppercase;
+            color: #888;
+            margin-bottom: 12px;
+        }
+
+        .slot-card {
+            background: #fff;
+            border: 1px solid #e2e8f0;
+            border-radius: 10px;
+            padding: 16px 20px;
+            margin-bottom: 12px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            transition: box-shadow .15s;
+        }
+        .slot-card:focus-within { box-shadow: 0 0 0 3px #bfdbfe; }
+
+        .slot-label {
+            font-weight: 600;
+            font-size: 0.88rem;
+            color: #555;
+            min-width: 60px;
+        }
+
+        /* Input wrapper — relative so chip can be positioned inside */
+        .input-wrap {
+            flex: 1;
+            position: relative;
+        }
+
+        .key-input {
+            width: 100%;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            padding: 8px 12px;
+            padding-right: 110px;
+            font-size: 0.9rem;
+            font-family: monospace;
+            outline: none;
+            transition: border-color .15s;
+        }
+        .key-input:focus { border-color: #3b82f6; }
+        .key-input.loaded { border-color: #22c55e; background: #f0fdf4; }
+
+        /* Provider chip — shown inside the input on the right */
+        .provider-chip {
+            position: absolute;
+            right: 8px;
+            top: 50%;
+            transform: translateY(-50%);
+            font-size: 0.7rem;
+            font-weight: 700;
+            padding: 3px 9px;
+            border-radius: 20px;
+            pointer-events: none;
+            display: none;
+            white-space: nowrap;
+        }
+        .chip-openai    { background: #dbeafe; color: #1d4ed8; }
+        .chip-anthropic { background: #ffedd5; color: #c2410c; }
+        .chip-gemini    { background: #dcfce7; color: #15803d; }
+        .chip-groq      { background: #ede9fe; color: #6d28d9; }
+        .chip-unknown   { background: #f1f5f9; color: #64748b; }
+        .chip-deepseek  { background: #ccfbf1; color: #0f766e; }
+
+        /* Provider selector dropdown */
+        .provider-select {
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            padding: 8px 10px;
+            font-size: 0.82rem;
+            font-weight: 600;
+            color: #334155;
+            background: #fff;
+            cursor: pointer;
+            outline: none;
+            min-width: 130px;
+            transition: border-color .15s;
+        }
+        .provider-select:focus { border-color: #3b82f6; }
+        .provider-select.sel-openai    { border-color: #93c5fd; background: #eff6ff; color: #1d4ed8; }
+        .provider-select.sel-anthropic { border-color: #fcd34d; background: #fffbeb; color: #b45309; }
+        .provider-select.sel-gemini    { border-color: #86efac; background: #f0fdf4; color: #15803d; }
+        .provider-select.sel-groq      { border-color: #c4b5fd; background: #faf5ff; color: #6d28d9; }
+        .provider-select.sel-deepseek  { border-color: #99f6e4; background: #f0fdfa; color: #0f766e; }
+
+        .load-btn {
+            padding: 8px 18px;
+            border: none;
+            border-radius: 6px;
+            font-weight: 700;
+            font-size: 0.85rem;
+            cursor: pointer;
+            min-width: 80px;
+            transition: background .2s, transform .1s;
+            background: #3b82f6;
+            color: #fff;
+        }
+        .load-btn:hover:not(:disabled) { background: #2563eb; }
+        .load-btn:active:not(:disabled) { transform: scale(.97); }
+        .load-btn.loaded { background: #22c55e; }
+        .load-btn.loaded:hover { background: #16a34a; }
+        .load-btn.loading { background: #94a3b8; cursor: not-allowed; }
+
+        .slot-status {
+            font-size: 0.8rem;
+            min-width: 160px;
+            color: #64748b;
+        }
+        .slot-status.ok  { color: #16a34a; }
+        .slot-status.err { color: #dc2626; }
+
+        /* --- Divider --- */
+        .divider { border: none; border-top: 1px solid #e2e8f0; margin: 24px 0; }
+
+        /* --- Settings form --- */
+        .form-group { margin-bottom: 16px; }
+        .form-group label { display: block; font-size: 0.88rem; font-weight: 600; margin-bottom: 6px; color: #444; }
+        .form-group input[type=text],
+        .form-group input[type=number],
+        .form-group select {
+            width: 100%;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            padding: 9px 12px;
+            font-size: 0.92rem;
+            outline: none;
+            background: #fff;
+        }
+        .form-group input:focus, .form-group select:focus { border-color: #3b82f6; }
+
+        /* --- Start button --- */
+        .start-wrap { margin-top: 28px; }
+
+        #start-btn {
+            width: 100%;
+            padding: 14px;
+            border: none;
+            border-radius: 10px;
+            font-size: 1.1rem;
+            font-weight: 800;
+            letter-spacing: .05em;
+            cursor: pointer;
+            transition: background .2s, transform .1s;
+        }
+        #start-btn.ready      { background: #22c55e; color: #fff; }
+        #start-btn.ready:hover  { background: #16a34a; }
+        #start-btn.ready:active { transform: scale(.98); }
+        #start-btn.not-ready  { background: #cbd5e1; color: #94a3b8; cursor: not-allowed; }
+
+        #start-reason {
+            margin-top: 10px;
+            font-size: 0.88rem;
+            color: #dc2626;
+            min-height: 20px;
+            font-weight: 500;
+        }
+
+        /* --- Spinner --- */
+        .spinner {
+            display: inline-block;
+            width: 14px; height: 14px;
+            border: 2px solid rgba(255,255,255,.4);
+            border-top-color: #fff;
+            border-radius: 50%;
+            animation: spin .6s linear infinite;
+            vertical-align: middle;
+            margin-right: 4px;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
     </style>
 </head>
 <body>
-    <h1>Диалог AI-агентов</h1>
 
-    <form action="/start" method="post">
-        <label>Тема:<br><input type="text" name="topic" size="60" required></label><br><br>
-        <label>Количество реплик (1-30): <input type="number" name="turns" value="10" min="1" max="30"></label><br><br>
+<h1>Диалог AI-агентов</h1>
+<p class="subtitle">Загрузите API ключи, выберите тему и запустите разговор.</p>
 
-        <fieldset th:if="${!saved.isEmpty()}">
-            <legend>Продолжить сохранённый диалог</legend>
-            <select name="continueFrom">
-                <option value="">— не продолжать —</option>
-                <option th:each="s : ${saved}"
-                        th:value="${s.id()}"
-                        th:text="${s.topic() + ' (' + s.savedAt() + ')'}"></option>
-            </select>
-        </fieldset><br>
+<!-- ===== API KEY SLOTS ===== -->
+<div class="section-title">API ключи</div>
 
-        <button type="submit">Запустить</button>
-    </form>
+<div th:each="n : ${#numbers.sequence(1,3)}" class="slot-card" th:id="'slot-card-' + ${n}">
+    <span class="slot-label" th:text="'Агент ' + ${n}"></span>
+
+    <select class="provider-select"
+            th:id="'provider' + ${n}"
+            th:onchange="'onProviderChange(' + ${n} + ')'">
+        <option value="auto">🔍 Авто</option>
+        <option value="openai">🔵 OpenAI</option>
+        <option value="anthropic">🟠 Anthropic</option>
+        <option value="gemini">🟢 Gemini</option>
+        <option value="groq">🟣 Groq</option>
+        <option value="deepseek">🩵 DeepSeek</option>
+    </select>
+
+    <div class="input-wrap">
+        <input class="key-input"
+               type="password"
+               th:id="'key' + ${n}"
+               th:oninput="'onKeyInput(' + ${n} + ')'"
+               placeholder="Введите API ключ…"
+               autocomplete="off">
+        <span class="provider-chip" th:id="'chip' + ${n}"></span>
+    </div>
+
+    <button class="load-btn"
+            th:id="'load-btn-' + ${n}"
+            th:onclick="'loadKey(' + ${n} + ')'"
+            type="button">LOAD</button>
+    <span class="slot-status" th:id="'status' + ${n}"></span>
+</div>
+
+<hr class="divider">
+
+<!-- ===== CONVERSATION SETTINGS ===== -->
+<div class="section-title">Настройки диалога</div>
+
+<form id="startForm" action="/start" method="post">
+    <div class="form-group">
+        <label for="topic">Тема разговора</label>
+        <input type="text" id="topic" name="topic"
+               placeholder="Например: будущее искусственного интеллекта" required>
+    </div>
+
+    <div class="form-group">
+        <label for="turns">Количество реплик (1–30)</label>
+        <input type="number" id="turns" name="turns" value="10" min="1" max="30">
+    </div>
+
+    <div th:if="${!saved.isEmpty()}" class="form-group">
+        <label for="continueFrom">Продолжить сохранённый диалог</label>
+        <select id="continueFrom" name="continueFrom">
+            <option value="">— не продолжать —</option>
+            <option th:each="s : ${saved}"
+                    th:value="${s.id()}"
+                    th:text="${s.topic() + ' (' + s.savedAt() + ')'}"></option>
+        </select>
+    </div>
+
+    <div class="start-wrap">
+        <button type="button" id="start-btn" class="not-ready" onclick="tryStart()">START</button>
+        <div id="start-reason"></div>
+    </div>
+</form>
+
+<!-- ===== JS ===== -->
+<script>
+    // ---- Provider detection ----
+    const PROVIDER_META = {
+        openai:    { name: 'OpenAI',           cls: 'openai'    },
+        anthropic: { name: 'Anthropic Claude', cls: 'anthropic' },
+        gemini:    { name: 'Google Gemini',    cls: 'gemini'    },
+        groq:      { name: 'Groq',             cls: 'groq'      },
+        deepseek:  { name: 'DeepSeek',         cls: 'deepseek'  },
+    };
+
+    const KEY_PREFIXES = [
+        { prefix: 'sk-ant-',  type: 'anthropic' },
+        { prefix: 'sk-proj-', type: 'openai'    },
+        { prefix: 'sk-',      type: 'openai'    },
+        { prefix: 'AIza',     type: 'gemini'    },
+        { prefix: 'gsk_',     type: 'groq'      },
+    ];
+
+    function guessFromKey(key) {
+        const k = (key || '').trim();
+        const found = KEY_PREFIXES.find(p => k.startsWith(p.prefix));
+        return found ? found.type : null;
+    }
+
+    // When user types → auto-select dropdown + show chip
+    function onKeyInput(slot) {
+        const key  = document.getElementById('key' + slot).value;
+        const sel  = document.getElementById('provider' + slot);
+        const type = guessFromKey(key);
+
+        if (type && sel.value === 'auto') {
+            sel.value = type;                 // snap dropdown to detected
+            updateSelectStyle(slot);
+        }
+        updateChip(slot);
+    }
+
+    // When user changes dropdown manually → update chip
+    function onProviderChange(slot) {
+        updateSelectStyle(slot);
+        updateChip(slot);
+    }
+
+    function updateChip(slot) {
+        const key  = document.getElementById('key' + slot).value.trim();
+        const sel  = document.getElementById('provider' + slot);
+        const chip = document.getElementById('chip' + slot);
+
+        // Resolved type: manual choice beats auto-detect
+        let type = sel.value === 'auto' ? guessFromKey(key) : sel.value;
+        const meta = type ? PROVIDER_META[type] : null;
+
+        if (meta && key) {
+            chip.textContent   = meta.name;
+            chip.className     = 'provider-chip chip-' + meta.cls;
+            chip.style.display = 'block';
+        } else {
+            chip.style.display = 'none';
+        }
+    }
+
+    function updateSelectStyle(slot) {
+        const sel  = document.getElementById('provider' + slot);
+        const type = sel.value === 'auto' ? null : sel.value;
+        sel.className = 'provider-select' + (type ? ' sel-' + type : '');
+    }
+
+    // ---- Slot state ----
+    const slotState = { 1: false, 2: false, 3: false };
+
+    function updateStartButton() {
+        const loaded = Object.values(slotState).filter(Boolean).length;
+        const btn    = document.getElementById('start-btn');
+        btn.className = loaded >= 1 ? 'ready' : 'not-ready';
+        if (loaded >= 1) document.getElementById('start-reason').textContent = '';
+    }
+
+    function tryStart() {
+        const loaded = Object.values(slotState).filter(Boolean).length;
+        const reason = document.getElementById('start-reason');
+
+        if (loaded < 1) {
+            reason.textContent = 'Загрузите хотя бы один API ключ.';
+            return;
+        }
+        const topic = document.getElementById('topic').value.trim();
+        if (!topic) {
+            reason.textContent = 'Введите тему разговора.';
+            document.getElementById('topic').focus();
+            return;
+        }
+        document.getElementById('startForm').submit();
+    }
+
+    // ---- Load & validate key ----
+    async function loadKey(slot) {
+        const input  = document.getElementById('key' + slot);
+        const btn    = document.getElementById('load-btn-' + slot);
+        const status = document.getElementById('status' + slot);
+        const apiKey = input.value.trim();
+        const selEl  = document.getElementById('provider' + slot);
+        const provider = selEl.value === 'auto' ? null : selEl.value;
+
+        if (!apiKey) {
+            status.className = 'slot-status err';
+            status.textContent = 'Введите ключ';
+            return;
+        }
+
+        btn.className = 'load-btn loading';
+        btn.innerHTML = '<span class="spinner"></span>Проверка…';
+        btn.disabled  = true;
+        status.className  = 'slot-status';
+        status.textContent = '';
+        input.classList.remove('loaded');
+
+        try {
+            const resp = await fetch('/api/key/load', {
+                method:  'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body:    JSON.stringify({ slot, apiKey, provider })
+            });
+            const data = await resp.json();
+
+            if (data.success) {
+                btn.className  = 'load-btn loaded';
+                btn.textContent = 'LOAD';
+                btn.disabled   = false;
+                input.classList.add('loaded');
+                status.className  = 'slot-status ok';
+                status.textContent = '✓ ' + data.displayName;
+                slotState[slot] = true;
+            } else {
+                btn.className  = 'load-btn';
+                btn.textContent = 'LOAD';
+                btn.disabled   = false;
+                status.className  = 'slot-status err';
+                status.textContent = '✗ ' + (data.error || 'Ошибка');
+                slotState[slot] = false;
+            }
+        } catch (_) {
+            btn.className  = 'load-btn';
+            btn.textContent = 'LOAD';
+            btn.disabled   = false;
+            status.className  = 'slot-status err';
+            status.textContent = '✗ Сетевая ошибка';
+            slotState[slot] = false;
+        }
+
+        updateStartButton();
+    }
+
+    // Enter in key field → trigger LOAD
+    [1, 2, 3].forEach(n => {
+        document.getElementById('key' + n).addEventListener('keydown', e => {
+            if (e.key === 'Enter') { e.preventDefault(); loadKey(n); }
+        });
+        updateSelectStyle(n);
+    });
+
+    updateStartButton();
+</script>
 </body>
 </html>
